@@ -2,7 +2,7 @@
   "name": "graph-polymarket-mcp",
   "version": "2.1.2",
   "mcpName": "io.github.PaulieB14/graph-polymarket-mcp",
-  "description": "MCP server for querying Polymarket data via The Graph subgraphs \u2014 supports stdio and SSE transports",
+  "description": "MCP server for querying Polymarket data via The Graph subgraphs — supports stdio and SSE transports",
   "type": "module",
   "bin": {
     "graph-polymarket-mcp": "build/index.js"
@@ -10,6 +10,8 @@
   "main": "./build/index.js",
   "scripts": {
     "build": "tsc && chmod 755 build/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.js",
     "start": "node build/index.js",
     "start:http": "node build/index.js --http",
     "start:http-only": "node build/index.js --http-only",
@@ -43,9 +45,20 @@
     "url": "https://github.com/PaulieB14/graph-polymarket-mcp/issues"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "express": "^4.21.0",
-    "zod": "^3.24.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^4.22.3",
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "qs": "6.17.2",
+    "proxy-addr": "2.0.8",
+    "fast-uri": "3.1.9",
+    "hono": "4.13.26",
+    "@hono/node-server": "2.1.11",
+    "cross-spawn": "7.1.2",
+    "ip-address": "10.7.7",
+    "body-parser@1": "1.20.9",
+    "body-parser@2": "2.4.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",

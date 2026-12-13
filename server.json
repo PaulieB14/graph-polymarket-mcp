@@ -1,24 +1,24 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.PaulieB14/graph-polymarket-mcp",
-  "description": "Query Polymarket prediction markets via The Graph subgraphs + Polymarket REST APIs — 31 tools for market search, live CLOB prices, on-chain analytics, and more",
+  "description": "Query Polymarket prediction markets via The Graph subgraphs + Polymarket REST APIs — 35 tools for market search, live CLOB prices, on-chain analytics, trader P&L, open interest, resolution status, and CLOB V2 builder attribution",
   "repository": {
     "url": "https://github.com/PaulieB14/graph-polymarket-mcp",
     "source": "github"
   },
-  "version": "2.0.0",
+  "version": "2.1.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "graph-polymarket-mcp",
-      "version": "2.0.0",
+      "version": "2.1.2",
       "transport": {
         "type": "stdio"
       },
       "environmentVariables": [
         {
-          "description": "API key for The Graph network (optional, for higher rate limits)",
-          "isRequired": true,
+          "description": "API key for The Graph gateway. Required to query subgraphs; omit it to use only the public Polymarket Gamma and CLOB tools.",
+          "isRequired": false,
           "format": "string",
           "isSecret": true,
           "name": "GRAPH_API_KEY"
