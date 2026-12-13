@@ -2,9 +2,9 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
-import express from "express";
 import { z } from "zod";
+import { formatHostForUrl, parseListenPort, resolveHttpServerConfig } from "./httpSecurity.js";
+import { createMcpHttpApp, listenMcpHttp } from "./httpTransport.js";
 import { querySubgraph } from "./graphClient.js";
 import { SUBGRAPHS, SUBGRAPH_NAMES } from "./subgraphs.js";
 import {
@@ -126,7 +126,7 @@ server.registerTool(
         .describe("Subgraph identifier: main, beefy_pnl, slimmed_pnl, activity, or orderbook"),
       query: z.string().describe("GraphQL query string"),
       variables: z
-        .record(z.unknown())
+        .record(z.string(), z.unknown())
         .optional()
         .describe("Optional GraphQL variables as key-value pairs"),
     },
@@ -1790,50 +1790,46 @@ server.registerTool(
 );
 
 // ---------------------------------------------------------------------------
-// HTTP/SSE Transport
-// ---------------------------------------------------------------------------
-function startHttpTransport(port: number) {
-  const app = express();
-  const sessions = new Map<string, SSEServerTransport>();
-
-  app.get("/sse", async (req, res) => {
-    const transport = new SSEServerTransport("/messages", res);
-    sessions.set(transport.sessionId, transport);
-    res.on("close", () => {
-      sessions.delete(transport.sessionId);
-    });
-    await server.connect(transport);
-  });
-
-  app.post("/messages", async (req, res) => {
-    const sessionId = req.query.sessionId as string;
-    const transport = sessions.get(sessionId);
-    if (!transport) {
-      res.status(400).json({ error: "Invalid or expired session" });
-      return;
-    }
-    await transport.handlePostMessage(req, res);
-  });
-
-  app.get("/health", (_req, res) => {
-    res.json({ status: "ok", server: "graph-polymarket-mcp" });
-  });
-
-  app.listen(port, () => {
-    console.error(`SSE transport listening on http://localhost:${port}/sse`);
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Start server
 // ---------------------------------------------------------------------------
 async function main() {
-  const httpPort = process.env.MCP_HTTP_PORT || (process.argv.includes("--http") ? "3851" : null);
+  const httpPortRaw = process.env.MCP_HTTP_PORT || (process.argv.includes("--http") ? "3851" : null);
   const httpOnly = process.argv.includes("--http-only");
 
-  if (httpPort || httpOnly) {
-    const port = parseInt(httpPort || "3851", 10);
-    startHttpTransport(port);
+  if (httpPortRaw || httpOnly) {
+    const portText = httpPortRaw || "3851";
+    const port = parseListenPort(portText);
+    if (port === undefined) {
+      console.error(`Invalid HTTP port: ${portText}`);
+      process.exit(1);
+    }
+
+    const resolved = resolveHttpServerConfig(process.env);
+    if (!resolved.ok) {
+      console.error(resolved.error);
+      process.exit(1);
+    }
+    for (const warning of resolved.config.warnings) {
+      console.error(warning);
+    }
+
+    const app = createMcpHttpApp(server, resolved.config);
+    try {
+      const bound = await listenMcpHttp(app, port, resolved.config.host);
+      console.error(
+        `SSE transport listening on http://${formatHostForUrl(bound.address)}:${bound.port}/sse`
+      );
+      if (resolved.config.token) {
+        console.error("HTTP/SSE bearer authentication is enabled for /sse and /messages");
+      } else {
+        console.error(
+          "HTTP/SSE is loopback-only. /sse and /messages are not authenticated; do not publish this port."
+        );
+      }
+    } catch (error) {
+      console.error("Failed to start HTTP/SSE transport:", error);
+      process.exit(1);
+    }
   }
 
   if (!httpOnly) {

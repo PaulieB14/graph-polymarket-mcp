@@ -12,7 +12,7 @@
 
 **MCP server for querying [Polymarket](https://polymarket.com/) prediction market data via [The Graph](https://thegraph.com/) subgraphs and Polymarket REST APIs.**
 
-Exposes 31 tools that AI agents (Claude, Cursor, etc.) can use to search markets, get real-time CLOB prices and order books, query on-chain data, trader P&L, positions, activity, open interest, market resolution status, and trader profiles.
+Exposes 35 tools that AI agents (Claude, Cursor, etc.) can use to search markets, get real-time CLOB prices and order books, query on-chain data, trader P&L, positions, activity, open interest, market resolution status, trader profiles, and CLOB V2 builder attribution.
 
 **v2.0.0** — adds 10 new tools powered by Polymarket's Gamma and CLOB APIs (inspired by [polymarket-cli](https://github.com/Polymarket/polymarket-cli)): market search, event browsing, live prices, spreads, order books, price history, and more. No API key needed for these tools — they hit Polymarket's public REST endpoints directly.
 
@@ -32,13 +32,13 @@ You need a **free** Graph API key (takes ~2 minutes):
 ## Installation
 
 ```bash
-npm install -g graph-polymarket-mcp
+npm install -g graph-polymarket-mcp@2.1.2
 ```
 
 Or use directly with npx:
 
 ```bash
-npx graph-polymarket-mcp
+npx graph-polymarket-mcp@2.1.2
 ```
 
 ## Configuration
@@ -52,7 +52,7 @@ Add to your `claude_desktop_config.json`:
   "mcpServers": {
     "graph-polymarket": {
       "command": "npx",
-      "args": ["-y", "graph-polymarket-mcp"],
+      "args": ["-y", "graph-polymarket-mcp@2.1.2"],
       "env": {
         "GRAPH_API_KEY": "your-api-key-here"
       }
@@ -64,44 +64,51 @@ Add to your `claude_desktop_config.json`:
 ### Claude Code
 
 ```bash
-claude mcp add graph-polymarket -- npx -y graph-polymarket-mcp
+claude mcp add graph-polymarket -- npx -y graph-polymarket-mcp@2.1.2
 ```
 
 Set the environment variable `GRAPH_API_KEY` before running.
 
 ### Cursor / Other MCP Clients
 
-Use the stdio transport with `npx graph-polymarket-mcp` as the command, passing `GRAPH_API_KEY` as an environment variable.
+Use the stdio transport with `npx graph-polymarket-mcp@2.1.2` as the command, passing `GRAPH_API_KEY` as an environment variable.
 
 ### OpenClaw / Remote Agents (SSE)
 
-> **The SSE transport has no authentication.** Anyone who can reach the port can call every tool,
-> and those calls spend *your* `GRAPH_API_KEY` quota. `--http` binds `0.0.0.0` inside a container,
-> so publish it to `127.0.0.1` on the host and put a reverse proxy with TLS and auth in front of
-> anything reachable off-box. For local agents, prefer the default stdio transport — it has no
-> network surface at all.
+HTTP/SSE listens on **127.0.0.1** by default (`MCP_HTTP_HOST` overrides it). A non-loopback bind, including `0.0.0.0`, is refused unless `MCP_HTTP_TOKEN` is set. When that token is set, `GET /sse` and `POST /messages` require `Authorization: Bearer <token>`. Startup logs the address the server actually bound.
 
+`/health` stays unauthenticated so probes work. It does not expose tools. Callers who can reach an open loopback port can still spend your `GRAPH_API_KEY` quota — prefer stdio for local agents, and do not publish the port.
 
-Start the server with the HTTP transport:
+Host and Origin are checked on every request. A loopback bind accepts loopback names (`localhost`, `127.0.0.1`, `::1`). Any other bind requires the Host header to match `MCP_HTTP_HOST`, unless `MCP_HTTP_ALLOWED_HOSTS` lists the allowed names. A browser `Origin` must be a loopback origin on a loopback bind, match the bind host, or be listed in `MCP_HTTP_ALLOWED_ORIGINS`. Wildcard binds reject browser origins unless that list is set. Sessions are capped (`MCP_HTTP_MAX_SESSIONS`, default 32) and idle ones expire (`MCP_HTTP_SESSION_IDLE_MS`, default 30 minutes). Request bodies larger than `MCP_HTTP_MAX_BODY_BYTES` (default 1 MiB) are rejected.
+
+For anything reachable off-box, set a long random `MCP_HTTP_TOKEN`, terminate TLS at a reverse proxy, and restrict the port to trusted clients.
 
 ```bash
-# Dual transport — stdio + SSE on port 3851
-GRAPH_API_KEY=your-key npx graph-polymarket-mcp --http
+# Dual transport — stdio + SSE on 127.0.0.1:3851
+GRAPH_API_KEY=your-key npx graph-polymarket-mcp@2.1.2 --http
 
-# SSE only (for remote/server deployments)
-GRAPH_API_KEY=your-key npx graph-polymarket-mcp --http-only
+# SSE only, still loopback
+GRAPH_API_KEY=your-key npx graph-polymarket-mcp@2.1.2 --http-only
 
 # Custom port
-MCP_HTTP_PORT=4000 GRAPH_API_KEY=your-key npx graph-polymarket-mcp --http
+MCP_HTTP_PORT=4000 GRAPH_API_KEY=your-key npx graph-polymarket-mcp@2.1.2 --http
+
+# Reachable off-box: explicit interface + bearer token
+MCP_HTTP_HOST=0.0.0.0 MCP_HTTP_TOKEN=replace-with-a-long-random-secret \
+  MCP_HTTP_ALLOWED_ORIGINS=https://your-agent.example \
+  GRAPH_API_KEY=your-key npx graph-polymarket-mcp@2.1.2 --http-only
 ```
 
-Then point your agent at the SSE endpoint:
+Local clients use the SSE endpoint directly. Send the bearer token when `MCP_HTTP_TOKEN` is set:
 
 ```json
 {
   "mcpServers": {
     "graph-polymarket": {
-      "url": "http://localhost:3851/sse"
+      "url": "http://127.0.0.1:3851/sse",
+      "headers": {
+        "Authorization": "Bearer replace-with-a-long-random-secret"
+      }
     }
   }
 }
@@ -111,11 +118,11 @@ Then point your agent at the SSE endpoint:
 
 | Invocation | Transports | Use case |
 |---|---|---|
-| `npx graph-polymarket-mcp` | stdio | Claude Desktop, Cursor, Claude Code |
-| `npx graph-polymarket-mcp --http` | stdio + SSE :3851 | Dual — local + remote agents |
-| `npx graph-polymarket-mcp --http-only` | SSE :3851 | OpenClaw, remote deployments |
+| `npx graph-polymarket-mcp@2.1.2` | stdio | Claude Desktop, Cursor, Claude Code |
+| `npx graph-polymarket-mcp@2.1.2 --http` | stdio + SSE on 127.0.0.1:3851 | Local agents that need both |
+| `npx graph-polymarket-mcp@2.1.2 --http-only` | SSE on 127.0.0.1:3851 | Local SSE. Set `MCP_HTTP_HOST` and `MCP_HTTP_TOKEN` before exposing it |
 
-A `/health` endpoint is available at `http://localhost:3851/health` when HTTP transport is active.
+`/health` is served on the same bind address, by default `http://127.0.0.1:3851/health`, when HTTP transport is active.
 
 ## Available Tools
 
